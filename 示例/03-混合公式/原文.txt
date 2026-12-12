@@ -1,0 +1,26 @@
+一、一元二次方程
+已知 $ax^2+bx+c=0$，其中 $a\ne 0$，求方程的根。
+判别式为 $\Delta=b^2-4ac$，当 $\Delta\ge 0$ 时，有
+$$
+x_{1,2}=\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+$$
+二、定积分
+设 $f(x)=x^2$，求它在区间 $[0,1]$ 上的定积分。
+$$
+\int_0^1 x^2\,dx=\frac{1}{3}
+$$
+三、等比数列
+当 $q\ne 1$ 时，前 $n$ 项和为
+$$
+S_n=\sum_{k=0}^{n-1} aq^k=\frac{a(1-q^n)}{1-q}
+$$
+四、矩阵乘法
+把列向量 $v$ 左乘矩阵 $A$，得到
+$$
+Av=\begin{pmatrix}1&2\\3&4\end{pmatrix}\begin{pmatrix}2\\1\end{pmatrix}=\begin{pmatrix}4\\10\end{pmatrix}
+$$
+五、分段函数
+绝对值函数在 $x=0$ 处连续，但不可导。
+$$
+|x|=\begin{cases}x,&x\ge 0\\-x,&x<0\end{cases}
+$$

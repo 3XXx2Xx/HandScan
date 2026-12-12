@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+.venv/
+导出/
+墨笺-tmp-*/
+.env
+.env.*
+*.local.json
+*.log
+*.spec
+/build/
+/dist/
+/engines/
+/fonts/
+*.exe
+*.ttf
+*.otf
+*.zip
+# Keep rendered samples local until asset and output rights are reviewed.
+/示例/**/*.png
+.vscode/
+.idea/
+.pytest_cache/

@@ -1,0 +1,16 @@
+一、单缝衍射
+（1）中央明纹两侧的第一级暗纹满足
+$$a\sin\theta_1=\lambda$$
+故中央明纹的角宽度为
+$$\Delta\theta=2\theta_1\approx\frac{2\lambda}{a}=0.020\,\mathrm{rad}$$
+（2）第一级明纹近似在第一、二级暗纹中间，故
+$$x_1\approx\frac{3f\lambda}{2a}=7.50\,\mathrm{mm}$$
+精算：令 $\beta=\pi a\sin\theta/\lambda$，由 $\tan\beta=\beta$ 得
+$\beta_1\approx4.493$，故 $x_1\approx1.430f\lambda/a=7.15\,\mathrm{mm}$。
+二、光栅衍射
+（1）由光栅方程 $d\sin\theta_k=k\lambda$，相邻两式相减得
+$$d=\frac{\lambda}{\sin\theta_2-\sin\theta_1}=\frac{600\,\mathrm{nm}}{0.3-0.2}=6\,\mu\mathrm{m}$$
+（2）第四级缺级，说明它与单缝暗纹重合。
+$$d\sin\theta_4=4\lambda,\quad a\sin\theta_4=m\lambda$$
+故 $a=md/4$，取 $m=1$ 时缝宽最小，
+$$a_{\min}=\frac{d}{4}=1.5\,\mu\mathrm{m}$$
