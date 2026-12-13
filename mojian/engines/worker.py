@@ -3,6 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 import json
+import random
 import re
 import sys
 
@@ -12,7 +13,15 @@ MTH = Path.cwd()
 def blocks(text):
     # Keep ordinary lines literal, including list markers and punctuation.
     start = None
+    figure = None
     for number, line in enumerate(text.splitlines(), 1):
+        if figure is not None:
+            if line.strip() == ':::':
+                yield first, 'figure', '\n'.join(figure)
+                figure = None
+            else:
+                figure.append(line)
+            continue
         if start is not None:
             if '$$' not in line:
                 formula.append(line)
@@ -22,6 +31,8 @@ def blocks(text):
                 raise ValueError(f'第 {number} 行：独立公式的结束符 $$ 后请换行。')
             yield start, 'display', '\n'.join(formula + [end]).strip()
             start = None
+        elif line.strip() == ':::svg':
+            first, figure = number, []
         elif line.strip() == '---':
             yield number, 'page', None
         elif line.lstrip().startswith('$$'):
@@ -39,26 +50,124 @@ def blocks(text):
             if any(not item.strip() for item in parts[1::2]):
                 raise ValueError(f'第 {number} 行：行内公式内容为空，$$ 公式请单独成行。')
             yield number, 'line', parts
+    if figure is not None:
+        raise ValueError(f'第 {first} 行：图块缺少单独一行的结束符 :::。')
     if start is not None:
         raise ValueError(f'第 {start} 行：独立公式缺少结束符 $$。')
 
 
+# Plausible substitutions; otherwise anticipate the following character.
+CONFUSABLE = dict((
+    '的得 在再 己已 未末 已己 里理 时是 做作 温湿 记计 力立 由油 再在 向像 '
+    '气汽 体休 式试 因应 到倒 变便 度渡').split())
+
+
+def corrections(text, seed, line, part, rate):
+    """Yield source offsets, extra glyphs and stroke seeds, never edit the source."""
+    rng = random.Random(f'corrections:{seed}:{line}:{part}')
+    for match in re.finditer(r'[一-鿿]{2,}', text):
+        start, end = match.span()
+        # Do not touch numbered labels, quantities, units or Chinese numerals.
+        if start and text[start-1].isalnum() and text[start-1].isascii():
+            start += 2
+        for pos in range(start, end-1):
+            if text[pos] in '第一二三四五六七八九十百千万零两点负米秒克瓦焦牛升帕伏安赫摩尔度毫厘分公元角题章节每摄氏开文':
+                continue
+            if rng.random() >= rate/1000:
+                continue
+            wrong = CONFUSABLE.get(text[pos], text[pos+1])
+            if wrong != text[pos]:
+                yield pos, wrong, rng.getrandbits(64)
+
+
+def strike(image, em, style, seed):
+    """Draw one or two slightly bowed pen strokes on a padded wrong glyph."""
+    from PIL import ImageDraw
+    rng = random.Random(seed)
+    double = style == '双横线' or (style == '自然混合' and rng.random() < 1/3)
+    pen = ImageDraw.Draw(image)
+    mid = image.height/2 + em*rng.uniform(-.045, .045)
+    tilt = em*rng.uniform(-.09, .04)
+    for delta in ((-.075, .075) if double else (0,)):
+        left = rng.uniform(0, .05)*em
+        length = image.width - left - rng.uniform(0, .05)*em
+        rise = tilt + em*rng.uniform(-.03, .03)
+        curve = em*rng.uniform(-.025, .025)
+        points = []
+        for i in range(13):
+            t = i/12
+            y = mid + delta*em + rise*(t-.5) + curve*4*t*(1-t)
+            points.append((round(left+length*t), round(y+em*rng.uniform(-.007, .007))))
+        pen.line(points, fill=(8, 8, 8, 255), width=max(2, round(em*.047)), joint='curve')
+
+
 def write_pages(archive, text, size, spacing, variation, seed, dimensions, margin, top, bottom,
-                font_path=None, density='自然'):
+                font_path=None, density='自然', correction='关闭', rate=5, drawing='自动'):
     from dataclasses import replace
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.path.insert(0, str(MTH / 'src'))
     import numpy as np
     from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
     from markdown_to_handwrite.config import load_config
     from markdown_to_handwrite.handwriting import HandwritingEngine
     from markdown_to_handwrite.markdown_parser import InlinePart
     from markdown_to_handwrite.renderer import ReportRenderer
-    from markdown_to_handwrite.math_renderer import LatexRenderError, FormulaRenderer
+    from markdown_to_handwrite.math_renderer import LatexRenderError, FormulaRenderer, MathBox
 
     class Renderer(ReportRenderer):
         def _report_formula_error(self, latex, error):
             # Upstream normally substitutes a blank image on inline syntax errors.
             raise error
+
+    class InlineRenderer(FormulaRenderer):
+        # The upstream line breaker treats an inline box as one indivisible unit.
+        def render_inline(self, latex, size_px, max_width, seed_extra=''):
+            if isinstance(latex, MathBox):
+                return latex
+            return super().render_inline(latex, size_px, max_width, seed_extra)
+
+    def corrected_pair(wrong, correct, key):
+        glyphs = []
+        for i, char in enumerate((wrong, correct)):
+            img, base = renderer.engine.render_line(
+                char, em, available, seed_extra=f'correction:{key}:{i}', return_baseline=True)
+            box = img.getbbox()
+            if not box:
+                raise ValueError(f'未能绘制涂改字：{char}')
+            glyphs.append((img.crop(box), base-box[1]))
+        (bad, b1), (good, b2) = glyphs
+        pad = round(em*.18)
+        crossed = Image.new('RGBA', (bad.width+2*pad, max(bad.height, round(.55*em))))
+        dy = (crossed.height-bad.height)//2
+        crossed.alpha_composite(bad, (pad, dy))
+        strike(crossed, em, correction, key)
+        b1 += dy
+        baseline = max(b1, b2)
+        h = baseline + max(crossed.height-b1, good.height-b2)
+        x = crossed.width + round(.06*em)
+        pair = Image.new('RGBA', (x+good.width, h))
+        pair.alpha_composite(crossed, (0, baseline-b1))
+        pair.alpha_composite(good, (x, baseline-b2))
+        return MathBox(pair, baseline)
+
+    def inline_parts(values, number):
+        for i, raw in enumerate(values):
+            s = raw.replace(r'\$', '$')
+            if not s:
+                continue
+            if i%2:
+                yield InlinePart('math', s)
+                continue
+            start = 0
+            if correction != '关闭':
+                for pos, wrong, key in corrections(s, seed, number, i, rate):
+                    if pos > start:
+                        yield InlinePart('text', s[start:pos])
+                    yield InlinePart('math', corrected_pair(wrong, s[pos], key))
+                    start = pos+1
+            if start < len(s):
+                yield InlinePart('text', s[start:])
 
     cfg = load_config(MTH / 'examples/config.json')
     cfg.background.style = 'plain'
@@ -90,6 +199,8 @@ def write_pages(archive, text, size, spacing, variation, seed, dimensions, margi
                  'math_rule_wobble_ratio', 'math_rule_jitter_ratio'):
         setattr(pen, attr, getattr(pen, attr)*factor)
     renderer = Renderer(cfg, base_dir=MTH)
+    if correction != '关闭':
+        renderer.formula_renderer = InlineRenderer(renderer.engine, seed=pen.seed)
     if not renderer.engine.uses_sdt_trajectories:
         raise RuntimeError('轨迹字库不可用，请检查 MarkdownToHandwrite 的 SDT 资源。')
     if font_path:
@@ -103,12 +214,18 @@ def write_pages(archive, text, size, spacing, variation, seed, dimensions, margi
             raise RuntimeError(f'正文未能加载指定字体：{font_path}')
     page = Image.new('L', (width, height), 255)
     row = 0
+    text_bands = []
 
     def flush():
         nonlocal row
         if row:
             with archive.open(f'{len(archive.namelist())+1}.png', 'w') as stream:
-                page.save(stream, format='PNG')
+                # Record body lines only: a tall inline fraction moves as a unit,
+                # while displayed equations retain their shared alignment.
+                meta = PngInfo()
+                meta.add_text('mojian.lines', json.dumps(text_bands))
+                page.save(stream, format='PNG', pnginfo=meta)
+            text_bands.clear()
             page.paste(255, (0, 0, width, height))
             row = 0
 
@@ -157,6 +274,29 @@ def write_pages(archive, text, size, spacing, variation, seed, dimensions, margi
             pad = min(4*scale, spare//2)
             offset = min(range(pad, spare-pad+1), key=cost)
         page.paste(image.convert('L'), (x, origin + row*pitch + offset), image.getchannel('A'))
+        if not display:
+            text_bands.append((origin + row*pitch, origin + (row+count)*pitch))
+        row += count
+
+    def place_figure(source, number):
+        nonlocal row
+        # The isolated worker has no package imports, even in a frozen build.
+        from figure import render_figure
+
+        def label(value, size, index):
+            key = f'figure:{number}:{index}'
+            if value.startswith('$'):
+                return renderer.formula_renderer.render(value[1:-1], size, available, seed_extra=key)
+            return renderer.engine.render_line(value, size, available, seed_extra=key)
+
+        image = render_figure(source, available, rows*pitch, em, variation,
+                              f'{pen.seed}:{number}', label, drawing=drawing)
+        count = (image.height + pitch - 1)//pitch
+        if row + count > rows:
+            flush()
+        x = (width-image.width)//2
+        y = origin + row*pitch + (count*pitch-image.height)//2
+        page.paste(image.convert('L'), (x, y), image.getchannel('A'))
         row += count
 
     pending = []
@@ -201,6 +341,8 @@ def write_pages(archive, text, size, spacing, variation, seed, dimensions, margi
         try:
             if kind == 'page':
                 flush()
+            elif kind == 'figure':
+                place_figure(value, number)
             elif kind == 'display':
                 if not value:
                     raise ValueError('独立公式不能为空')
@@ -210,8 +352,7 @@ def write_pages(archive, text, size, spacing, variation, seed, dimensions, margi
                     raise ValueError('公式没有可见内容')
                 pending.append((value, image.crop(bounds), number))
             elif any(s.strip() for s in value):
-                parts = [InlinePart('math' if i%2 else 'text', s.replace(r'\$', '$'))
-                         for i,s in enumerate(value) if s]
+                parts = list(inline_parts(value, number))
                 for line in renderer._layout_rich_parts(parts, em, available, pitch, seed_extra=str(number)):
                     image = Image.new('RGBA', (line.width, line.height))
                     x = 0

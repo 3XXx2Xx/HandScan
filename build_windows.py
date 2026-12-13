@@ -50,6 +50,7 @@ def build():
                     '--log-level','WARN','--name',NAME,'--specpath',str(work),
                     '--workpath',str(work / 'work'),'--distpath',str(target.parent),
                     '--add-data',str(ROOT / 'mojian/engines/worker.py')+';mojian/engines',
+                    '--add-data',str(ROOT / 'mojian/engines/figure.py')+';mojian/engines',
                     str(ROOT / 'app.py')], check=True, cwd=ROOT)
     include_templates(target)
     for name in ('LICENSE','README.md','THIRD_PARTY_NOTICES.md','CHANGELOG.md'):

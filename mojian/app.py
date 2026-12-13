@@ -1,5 +1,6 @@
 """墨笺 · 本地手写工作台"""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from functools import partial
 from io import BytesIO
 from pathlib import Path
@@ -14,16 +15,24 @@ from PIL import Image, ImageTk
 from . import __version__
 from .config import ROOT, LAST_FILE, read_json, save_json
 from .engines.handwriting_web import FONTS, render
-from .engines.trajectory import DENSITIES, render as render_trajectory
-from .paper import INKS, PAPERS, scan, export
-from .gel import NOTE
+from .engines.trajectory import DENSITIES, DRAWING_MODES, render as render_trajectory
+from .paper import DEFAULT_STAGGER, INKS, PAPERS, scan, export
+from .gel import DEFAULT_OFFSET, DEFAULT_SKEW, NOTE
+from .pdf import export_pdf
 from .settings import settings_dialog
+from .guide import BASIC_GUIDE
 
 SAMPLE = ROOT / '示例'
 GREEN, DARK, GRAY = '#196254', '#19322e', '#506960'
 PALE, WHITE = '#e9efeb', '#ffffff'
 FACE = 'Microsoft YaHei UI'
 FONT_MODE, STROKE_MODE, MIXED_MODE = '字体手写', '轨迹手写', '混合手写'
+CORRECTIONS = ('关闭', '自然混合', '单横线', '双横线')
+DEFAULT_STYLE = {'引擎': MIXED_MODE, '字体': '云烟体', '公式排版': '自然', '作图方式': '自动',
+                 '字号': 38, '行距': 56, '笔迹变化': 68, '纸张': NOTE,
+                 '每行错落程度': DEFAULT_STAGGER, '错字涂改': '单横线', '每千字次数': 5,
+                 '墨色': '中性笔细黑', '扫描强度': 70,
+                 '文档偏斜': DEFAULT_SKEW, '位置偏移': DEFAULT_OFFSET}
 
 
 def validate_preset(cfg):
@@ -37,6 +46,16 @@ def validate_preset(cfg):
                            ('扫描强度',0,100), ('随机种子',0,2**32-1), ('页数',1,999)]:
         if type(cfg[key]) is not int or not low <= cfg[key] <= high:
             raise ValueError(f'{key}应为 {low} 到 {high} 之间的整数。')
+    for key in ('文档偏斜', '位置偏移', '每行错落程度'):
+        if key in cfg and (type(cfg[key]) is not int or not 0 <= cfg[key] <= 100):
+            raise ValueError(f'{key}应为 0 到 100 之间的整数。')
+    if cfg.get('作图方式', '自动') not in DRAWING_MODES:
+        raise ValueError('作图方式选项无效。')
+    if cfg.get('错字涂改', '关闭') not in CORRECTIONS:
+        raise ValueError('错字涂改选项无效。')
+    rate = cfg.get('每千字次数', DEFAULT_STYLE['每千字次数'])
+    if type(rate) is not int or not 1 <= rate <= 20:
+        raise ValueError('每千字次数应为 1 到 20 之间的整数。')
     if cfg['字号'] > cfg['行距']:
         raise ValueError('字号不能大于行距。')
 
@@ -97,17 +116,23 @@ class Studio:
         self.include_source = tk.BooleanVar(value=False)
         self.original = tk.BooleanVar(value=False)
         self.image = None
-        self.mode = tk.StringVar(value=FONT_MODE)
-        self.density = tk.StringVar(value='自然')
-        self.textfont = tk.StringVar(value=FONTS[0])
-        self.size = tk.IntVar(value=40)
-        self.spacing = tk.IntVar(value=52)
-        self.variation = tk.IntVar(value=68)
-        self.paper = tk.StringVar(value=NOTE)
-        self.ink = tk.StringVar(value='中性笔黑')
+        self.mode = tk.StringVar(value=DEFAULT_STYLE['引擎'])
+        self.density = tk.StringVar(value=DEFAULT_STYLE['公式排版'])
+        self.drawing = tk.StringVar(value=DEFAULT_STYLE['作图方式'])
+        self.textfont = tk.StringVar(value=DEFAULT_STYLE['字体'])
+        self.size = tk.IntVar(value=DEFAULT_STYLE['字号'])
+        self.spacing = tk.IntVar(value=DEFAULT_STYLE['行距'])
+        self.variation = tk.IntVar(value=DEFAULT_STYLE['笔迹变化'])
+        self.correction = tk.StringVar(value=DEFAULT_STYLE['错字涂改'])
+        self.rate = tk.IntVar(value=DEFAULT_STYLE['每千字次数'])
+        self.stagger = tk.IntVar(value=DEFAULT_STYLE['每行错落程度'])
+        self.paper = tk.StringVar(value=DEFAULT_STYLE['纸张'])
+        self.ink = tk.StringVar(value=DEFAULT_STYLE['墨色'])
         self.notebook = True
-        self.layouts = {True: (40, 52), False: (78, 130)}
-        self.strength = tk.IntVar(value=55)
+        self.layouts = {True: (self.size.get(), self.spacing.get()), False: (78, 130)}
+        self.strength = tk.IntVar(value=DEFAULT_STYLE['扫描强度'])
+        self.skew = tk.IntVar(value=DEFAULT_STYLE['文档偏斜'])
+        self.offset = tk.IntVar(value=DEFAULT_STYLE['位置偏移'])
         self.status = tk.StringVar(value='请输入文案或选择示例')
         self.count = tk.StringVar()
         self.number = tk.StringVar()
@@ -129,17 +154,22 @@ class Studio:
 
         def combo(parent, title, var, choices, width):
             label(parent, title, color=GRAY).pack(side='left', padx=(0,px(6)))
-            ttk.Combobox(parent, textvariable=var, values=tuple(choices), width=width,
-                         state='readonly', font=(FACE,10)).pack(side='left', expand=True, fill='x')
+            box = ttk.Combobox(parent, textvariable=var, values=tuple(choices), width=width,
+                               state='readonly', font=(FACE,10))
+            box.pack(side='left', expand=True, fill='x')
+            return box
 
         def slider(n, name, var, low, high):
             bar = row(n)
-            label(bar, name, color=GRAY, width=9).pack(side='left')
+            bar.grid_configure(pady=px(2))
+            label(bar, name, color=GRAY, width=11).pack(side='left')
             label(bar, textvariable=var, width=4).pack(side='right')
-            tk.Scale(bar, variable=var, from_=low, to=high, showvalue=False, orient='horizontal',
+            control = tk.Scale(bar, variable=var, from_=low, to=high, showvalue=False, orient='horizontal',
                      highlightthickness=0, bg=WHITE, fg=GREEN, bd=0, width=px(13),
                      troughcolor='#e0eae5', sliderlength=px(21), activebackground=GREEN,
-                     relief='flat', sliderrelief='solid', cursor='hand2').pack(fill='x',expand=True)
+                     relief='flat', sliderrelief='solid', cursor='hand2')
+            control.pack(fill='x', expand=True)
+            return control
 
         head = row(0)
         label(head, '墨笺', 20, GREEN, True).pack(side='left')
@@ -151,6 +181,7 @@ class Studio:
         presets = tk.Menu(self.presets, tearoff=False, font=(FACE,10))
         presets.add_command(label='另存当前预设…', command=self.save_preset)
         presets.add_command(label='导入预设…', command=self.import_preset)
+        presets.add_command(label='恢复默认排版', command=lambda: self.apply_preset(DEFAULT_STYLE))
         self.presets.config(menu=presets)
         self.presets.pack(side='right', padx=px(8))
         meta = row(1)
@@ -170,6 +201,9 @@ class Studio:
         else:
             menu.add_command(label='未安装示例', state='disabled')
         self.example.pack(side='left', padx=px(12))
+        guide = button(meta, '复制基本指导', self.copy_guide)
+        guide.config(font=(FACE, 9), padx=px(7), pady=px(3))
+        guide.pack(side='left')
         label(meta, textvariable=self.count, color=GRAY).pack(side='right')
         self.editor = tk.Text(left, relief='flat', undo=True, wrap='char', height=4, width=20,
                               font=(FACE,11), fg=DARK, bg='#f5f7f5', insertbackground=GREEN,
@@ -186,24 +220,52 @@ class Studio:
         slider(4, '字号  px', self.size, 34, 104)
         slider(5, '行距  px', self.spacing, 40, 184)
         slider(6, '笔迹变化', self.variation, 0, 100)
-        label(row(7), '纸张与墨色', 11, bold=True).pack(side='left', pady=(px(6),0))
-        opts = row(8)
+        self.stagger_control = slider(7, '每行错落程度', self.stagger, 0, 100)
+        changes = row(8)
+        self.correction_box = combo(changes, '错字涂改', self.correction, CORRECTIONS, 8)
+        self.rate_box = combo(changes, '  每千字次数', self.rate, range(1, 21), 3)
+        options = row(9)
+        label(options, '纸张与墨色', 11, bold=True).pack(side='left', pady=(px(6),0))
+        tk.Checkbutton(options, text='PNG 附原文与配置', variable=self.include_source, bg=WHITE, fg=DARK,
+                       activebackground=WHITE, cursor='hand2', font=(FACE,9)).pack(side='right')
+        opts = row(10)
         combo(opts, '纸张', self.paper, PAPERS, 8)
         combo(opts, '  墨色', self.ink, INKS, 9)
-        slider(9, '扫描强度', self.strength, 0, 100)
-        self.go = button(row(10), '生成手写稿    Ctrl + Enter', self.generate, True)
+        slider(11, '扫描强度', self.strength, 0, 100)
+        self.skew_control = slider(12, '文档偏斜', self.skew, 0, 100)
+        self.offset_control = slider(13, '位置偏移', self.offset, 0, 100)
+        self.go = button(row(14), '生成手写稿    Ctrl + Enter', self.generate, True)
         self.go.pack(fill='x')
-        label(row(11), textvariable=self.status, size=9, color=GRAY, wraplength=px(350)).pack(side='left')
+        label(row(15), textvariable=self.status, size=9, color=GRAY, wraplength=px(350)).pack(side='left')
 
         toolbar = tk.Frame(right, bg=PALE)
         toolbar.grid(row=0, sticky='ew', pady=(0,px(12)))
-        label(toolbar, '纸面预览', 13, bold=True).pack(side='left')
+        toolbar.columnconfigure(1, weight=1)
+        title = label(toolbar, '纸面预览', 13, bold=True)
+        title.grid(row=0, column=0, sticky='w')
         self.dimensions = label(toolbar, '    1440 × 1920', 9, GRAY)
-        self.dimensions.pack(side='left')
-        self.density_bar = tk.Frame(toolbar, bg=PALE, padx=px(10))
+        self.dimensions.grid(row=0, column=1, sticky='w')
+        self.density_bar = tk.Frame(toolbar, bg=PALE)
         combo(self.density_bar, '公式排版', self.density, DENSITIES, 5)
-        tk.Checkbutton(toolbar, text='查看原稿', bg=PALE, fg=DARK, activebackground=PALE,
-                       variable=self.original, command=self.refresh, cursor='hand2').pack(side='right')
+        self.drawing_box = combo(self.density_bar, '  作图方式', self.drawing, DRAWING_MODES, 8)
+        original = tk.Checkbutton(toolbar, text='查看原稿', bg=PALE, fg=DARK, activebackground=PALE,
+                                  variable=self.original, command=self.refresh, cursor='hand2')
+        original.grid(row=0, column=2, sticky='e')
+
+        def fit_toolbar(event=None):
+            self.dimensions.grid_remove()
+            self.density_bar.grid_remove()
+            if self.mode.get() == FONT_MODE:
+                self.dimensions.grid()
+                return
+            needed = sum(w.winfo_reqwidth() for w in (title, self.density_bar, original)) + px(24)
+            if toolbar.winfo_width() < needed:
+                self.density_bar.grid(row=1, column=0, columnspan=3, sticky='w', pady=(px(6),0), padx=0)
+            else:
+                self.density_bar.grid(row=0, column=1, columnspan=1, sticky='w', padx=px(10), pady=0)
+
+        self.fit_toolbar = fit_toolbar
+        toolbar.bind('<Configure>', fit_toolbar)
         self.canvas = tk.Canvas(right, bg=PALE, highlightthickness=0, width=10, height=10)
         self.canvas.grid(row=1, sticky='nsew')
         self.canvas.bind('<Configure>', self.on_resize)
@@ -214,10 +276,10 @@ class Studio:
         label(foot, textvariable=self.number).pack(side='left', padx=px(10))
         self.next = button(foot, '下一页', lambda: self.turn(1))
         self.next.pack(side='left')
-        self.save = button(foot, '导出全部 PNG', self.save_all, True)
-        self.save.pack(side='right')
-        tk.Checkbutton(foot, text='附原文与配置', variable=self.include_source, bg=PALE, fg=DARK,
-                       activebackground=PALE, cursor='hand2', font=(FACE,9)).pack(side='right', padx=px(5))
+        self.pdf = button(foot, '导出 PDF', self.save_pdf, True)
+        self.pdf.pack(side='right')
+        self.save = button(foot, '导出 PNG', self.save_all)
+        self.save.pack(side='right', padx=px(7))
         self.inputs = self.current()
         self.editor.edit_modified(False)
         self.editor.bind('<<Modified>>', self.edit)
@@ -227,8 +289,11 @@ class Studio:
             var.trace_add('write', self.changed)
         self.mode.trace_add('write', self.switch_engine)
         self.density.trace_add('write', self.changed)
+        self.drawing.trace_add('write', self.changed)
+        self.correction.trace_add('write', self.changed)
+        self.rate.trace_add('write', self.changed)
         self.paper.trace_add('write', self.switch_layout)
-        for var in (self.ink, self.strength):
+        for var in (self.stagger, self.ink, self.strength, self.skew, self.offset):
             var.trace_add('write', self.restyle)
         self.buttons()
         window.protocol('WM_DELETE_WINDOW', self.close)
@@ -239,10 +304,12 @@ class Studio:
                 validate_preset(last)
             except (OSError, ValueError, KeyError, TypeError):
                 last = None
-        if samples:
-            name = last.get('示例') if last else None
-            self.load_sample(next((p for p in samples if p.name == name), samples[0]))
-            self.editor.edit_reset()
+        self.switch_engine()
+        if samples and last and last.get('示例'):
+            folder = next((p for p in samples if p.name == last['示例']), None)
+            if folder:
+                self.load_sample(folder)
+                self.editor.edit_reset()
         if last:
             self.apply_preset(last)
             if self.current() != self.inputs:
@@ -253,7 +320,10 @@ class Studio:
         data = self.current()
         return {'引擎': data[6], '字体': data[1], '公式排版': data[7], '字号': data[2],
                 '行距': data[3], '笔迹变化': data[4], '纸张': self.paper.get(),
+                '每行错落程度': self.stagger.get(), '作图方式': self.drawing.get(),
+                '错字涂改': data[8], '每千字次数': self.rate.get(),
                 '墨色': self.ink.get(), '扫描强度': self.strength.get(),
+                '文档偏斜': self.skew.get(), '位置偏移': self.offset.get(),
                 '随机种子': self.seed if self.next_seed is None else self.next_seed,
                 '页数': len(self.pages) if self.inputs == data and self.pages else 1}
 
@@ -300,16 +370,26 @@ class Studio:
         # Paper changes reset the sliders, so restore the sample's values last.
         self.paper.set(cfg['纸张'])
         self.mode.set(cfg['引擎'])
-        self.textfont.set(cfg['字体'] or FONTS[0])
+        self.textfont.set(cfg['字体'] or DEFAULT_STYLE['字体'])
         self.density.set(cfg['公式排版'] or '自然')
+        self.drawing.set(cfg.get('作图方式', '自动'))
         self.size.set(cfg['字号'])
         self.spacing.set(cfg['行距'])
         self.variation.set(cfg['笔迹变化'])
+        self.rate.set(cfg.get('每千字次数', DEFAULT_STYLE['每千字次数']))
+        self.correction.set(cfg.get('错字涂改', '关闭'))
+        self.stagger.set(cfg.get('每行错落程度', DEFAULT_STAGGER))
         self.ink.set(cfg['墨色'])
         self.strength.set(cfg['扫描强度'])
+        self.skew.set(cfg.get('文档偏斜', DEFAULT_SKEW))
+        self.offset.set(cfg.get('位置偏移', DEFAULT_OFFSET))
 
     def document_state(self):
-        return (self.current(), self.paper.get(), self.ink.get(), self.strength.get(), self.seed)
+        return (self.current(), self.paper.get(), self.ink.get(), self.strength.get(),
+                self.skew.get(), self.offset.get(), self.stagger.get(), self.seed)
+
+    def placement(self):
+        return dict(skew=self.skew.get(), offset=self.offset.get(), stagger=self.stagger.get())
 
     def load_sample(self, folder):
         if self.busy:
@@ -338,10 +418,7 @@ class Studio:
         self.refresh()
 
     def switch_engine(self, *_):
-        self.dimensions.pack_forget()
-        self.density_bar.pack_forget()
-        control = self.dimensions if self.mode.get() == FONT_MODE else self.density_bar
-        control.pack(side='left')
+        self.fit_toolbar()
         self.font_options.pack_forget()
         self.math_hint.pack_forget()
         widget = self.math_hint if self.mode.get() == STROKE_MODE else self.font_options
@@ -351,9 +428,12 @@ class Studio:
 
     def current(self):
         font = None if self.mode.get() == STROKE_MODE else self.textfont.get()
+        correction = '关闭' if self.mode.get() == FONT_MODE else self.correction.get()
         return (self.editor.get('1.0','end-1c'), font, self.size.get(),
                 self.spacing.get(), self.variation.get(), self.notebook, self.mode.get(),
-                self.density.get() if self.mode.get() != FONT_MODE else None)
+                self.density.get() if self.mode.get() != FONT_MODE else None,
+                correction, self.rate.get() if correction != '关闭' else 0,
+                self.drawing.get() if self.mode.get() != FONT_MODE else '自动')
 
     def style(self):
         # Both math modes vary glyphs before composition. Don't warp subscripts twice.
@@ -389,15 +469,21 @@ class Studio:
 
     def buttons(self):
         data = self.current()
+        self.correction_box.config(state='disabled' if data[6] == FONT_MODE else 'readonly')
+        self.rate_box.config(state='disabled' if data[8] == '关闭' else 'readonly')
         self.count.set(f'{len(data[0].strip())} 字符')
         self.number.set(f'{self.index+1} / {len(self.pages)}' if self.pages else '0 / 0')
         for control in (self.example, self.settings, self.presets):
             control.config(state='disabled' if self.busy else 'normal')
-        for widget, enabled in ((self.go, data[0].strip() and data[2] <= data[3]), (self.save, self.pages and self.inputs==data),
+        ready = bool(self.pages) and self.inputs == data
+        for widget, enabled in ((self.go, data[0].strip() and data[2] <= data[3]),
+                                (self.save, ready), (self.pdf, ready),
                                 (self.prev, self.index>0), (self.next, self.index+1<len(self.pages))):
             widget.config(state='normal' if enabled and not self.busy else 'disabled')
 
     def restyle(self, *_):
+        for control in (self.skew_control, self.offset_control):
+            control.config(state='normal' if self.strength.get() else 'disabled')
         self.original.set(False)
         if self.pending:
             self.win.after_cancel(self.pending)
@@ -425,7 +511,8 @@ class Studio:
         raw = self.pages[self.index]
         spacing, paper, ink, strength, seed, size, variation = self.style()
         self.image = (Image.open(BytesIO(raw)).convert('RGB') if self.original.get() else
-                      scan(raw, spacing, paper, ink, strength, seed+self.index, size, variation))
+                      scan(raw, spacing, paper, ink, strength, seed, size, variation,
+                           page_index=self.index, **self.placement()))
         self.draw()
 
     def on_resize(self, event):
@@ -468,9 +555,21 @@ class Studio:
             self.buttons()
         poll()
 
+    def copy_guide(self):
+        try:
+            self.win.clipboard_clear()
+            self.win.clipboard_append(BASIC_GUIDE)
+        except tk.TclError:
+            messagebox.showerror('复制失败', '暂时无法访问剪贴板，请稍后重试。', parent=self.win)
+            return
+        self.status.set('已复制《基本指导》，请粘贴给 AI 并附上题目或材料')
+
     def generate(self, event=None):
         data = self.current()
         if self.busy or not data[0].strip() or data[2] > data[3]:
+            return 'break'
+        if data[6] == FONT_MODE and any(line.strip() == ':::svg' for line in data[0].splitlines()):
+            self.status.set('图块需要「混合手写」或「轨迹手写」，请切换引擎后再生成')
             return 'break'
         seed = secrets.randbits(32) if self.next_seed is None else self.next_seed
         def show(pages):
@@ -481,11 +580,22 @@ class Studio:
             self.refresh()
             self.status.set(f'已生成 {len(pages)} 页 · 再次生成可更换笔迹')
         if data[6] != FONT_MODE:
-            job = partial(render_trajectory, notebook=data[5], font=data[1], density=data[7])
+            job = partial(render_trajectory, notebook=data[5], font=data[1], density=data[7],
+                          correction=data[8], rate=data[9], drawing=data[10])
             self.run(job, (data[0], *data[2:5], seed), show)
         else:
             self.run(partial(render, notebook=data[5]), data[:5], show)
         return 'break'
+
+    def save_pdf(self):
+        path = filedialog.asksaveasfilename(parent=self.win, title='导出全部页面为 PDF',
+                    initialfile=datetime.now().strftime('墨笺-%Y%m%d-%H%M%S.pdf'),
+                    defaultextension='.pdf', filetypes=[('PDF 文档', '*.pdf')])
+        if not path:
+            return
+        def saved(dest):
+            self.status.set(f'已导出 {len(self.pages)} 页 · {dest.name}')
+        self.run(partial(export_pdf, **self.placement()), (path, self.pages, *self.style()), saved)
 
     def save_all(self):
         folder = filedialog.askdirectory(title='选择保存位置，将自动创建独立文件夹',parent=self.win)
@@ -494,7 +604,8 @@ class Studio:
                 self.status.set(f'已导出 {len(self.pages)} 页和对应原稿')
                 os.startfile(path)
             source = (self.inputs[0], self.preset()) if self.include_source.get() else None
-            self.run(partial(export, source=source), (folder, self.pages, *self.style()), saved)
+            self.run(partial(export, source=source, **self.placement()),
+                     (folder, self.pages, *self.style()), saved)
 
 
 def main():
