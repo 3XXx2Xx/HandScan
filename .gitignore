@@ -2,7 +2,8 @@ __pycache__/
 *.pyc
 .venv/
 导出/
-墨笺-tmp-*/
+程序生成手写扫描文档工具-tmp-*/
+手写扫描工具-tmp-*/
 .env
 .env.*
 *.local.json

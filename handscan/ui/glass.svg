@@ -1,0 +1,28 @@
+<svg class="wallpaper" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="pearl" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff"/><stop offset=".47" stop-color="#dedede"/><stop offset=".8" stop-color="#bbb"/><stop offset="1" stop-color="#f3f3f3"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1=".4" x2="1" y2=".6">
+      <stop stop-color="#fafafa"/><stop offset=".22" stop-color="#989898"/><stop offset=".28" stop-color="#f9f9f9"/><stop offset=".47" stop-color="#b1b1b1"/><stop offset=".71" stop-color="#444"/><stop offset=".78" stop-color="#efefef"/><stop offset=".96" stop-color="#777"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2=".18">
+      <stop stop-color="#cecece"/><stop offset=".15" stop-color="#5b5b5b"/><stop offset=".28" stop-color="#202020"/><stop offset=".51" stop-color="#aaa"/><stop offset=".65" stop-color="#ececec"/><stop offset=".76" stop-color="#6d6d6d"/><stop offset=".92" stop-color="#272727"/><stop offset="1" stop-color="#999"/>
+    </linearGradient>
+    <linearGradient id="veil" x2=".3" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="mist" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="32"/></filter>
+  </defs>
+  <path fill="url(#pearl)" d="M0 0h1440v900H0z"/>
+  <path fill="url(#veil)" opacity=".7" d="M-50 372C443 420 362 46 846-10H-50Z"/>
+  <path fill="none" stroke="white" opacity=".8" d="M-50 371C443 419 362 45 846-11"/>
+  <path stroke="#fff" stroke-width="64" filter="url(#mist)" fill="none" d="M-50 408C415 427 504-66 1024 38"/>
+  <path fill="none" stroke="#444" stroke-width="98" opacity=".36" filter="url(#mist)" d="M-50 531C308 431 401 941 811 750S1140 82 1500 199"/>
+  <path fill="url(#edge)" stroke="white" d="M-50 512C308 391 401 921 811 730S1140 62 1500 179V910H-50Z"/>
+  <path fill="url(#ink)" d="M-50 539C304 382 409 965 819 755S1132 71 1500 186V910H-50Z"/>
+  <path fill="none" stroke="url(#edge)" stroke-width="5" d="M-50 566C286 388 425 1014 843 802S1091 100 1500 222"/>
+  <path fill="url(#edge)" stroke="white" stroke-width="2" d="M-50 682C228 435 365 1064 850 819S1064 120 1500 243V910H-50Z"/>
+  <path fill="url(#pearl)" d="M-50 808C209 464 336 1113 847 854S1043 158 1500 251V910H-50Z"/>
+  <path fill="none" stroke="white" stroke-width="90" opacity=".84" filter="url(#mist)" d="M-50 926C226 528 362 1153 856 889S1059 232 1500 317"/>
+</svg>

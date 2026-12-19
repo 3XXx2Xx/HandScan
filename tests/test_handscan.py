@@ -7,14 +7,14 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from PIL import Image, ImageChops
-from mojian.gel import page_pose, scan_map
+from handscan.gel import page_pose, scan_map
 
 from build_windows import include_templates, TEMPLATES
-from mojian import config
-from mojian.app import SAMPLE, read_sample, validate_preset
-from mojian.engines.worker import blocks, corrections, strike
-from mojian.paper import export, scan, stagger_lines
-from mojian.pdf import export_pdf
+from handscan import config
+from handscan.app import SAMPLE, read_sample, validate_preset
+from handscan.engines.worker import blocks, corrections, strike
+from handscan.paper import export, scan, stagger_lines
+from handscan.pdf import export_pdf
 
 
 class Templates(unittest.TestCase):
@@ -205,7 +205,7 @@ class Templates(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp) / '整稿.pdf'
             style = (56, '课堂笔记', '中性笔黑', 55, 2026, 42, 0)
-            with patch('mojian.pdf.scan', return_value=Image.new('RGB',(3,4))) as render:
+            with patch('handscan.pdf.scan', return_value=Image.new('RGB',(3,4))) as render:
                 export_pdf(dest, [b'a', b'b'], *style, skew=83, offset=37, stagger=76)
                 self.assertEqual([c.kwargs['stagger'] for c in render.call_args_list], [76, 76])
                 self.assertEqual([c.kwargs['offset'] for c in render.call_args_list], [37, 37])

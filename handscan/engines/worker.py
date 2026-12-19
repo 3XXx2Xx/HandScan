@@ -223,7 +223,7 @@ def write_pages(archive, text, size, spacing, variation, seed, dimensions, margi
                 # Record body lines only: a tall inline fraction moves as a unit,
                 # while displayed equations retain their shared alignment.
                 meta = PngInfo()
-                meta.add_text('mojian.lines', json.dumps(text_bands))
+                meta.add_text('handscan.lines', json.dumps(text_bands))
                 page.save(stream, format='PNG', pnginfo=meta)
             text_bands.clear()
             page.paste(255, (0, 0, width, height))

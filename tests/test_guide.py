@@ -1,31 +1,30 @@
 """Clipboard and offline diagram regressions, without accessing the system clipboard."""
 import re
 import unittest
-from unittest.mock import Mock
-from tkinter import TclError
+from unittest.mock import Mock, patch
 from PIL import Image
 
-from mojian.app import DEFAULT_STYLE, Studio, validate_preset
-from mojian.guide import BASIC_GUIDE
-from mojian.engines.figure import render_figure
-from mojian.engines.worker import blocks
+from handscan.app import DEFAULT_STYLE, Studio, validate_preset
+from handscan.guide import BASIC_GUIDE
+from handscan.engines.figure import render_figure
+from handscan.engines.worker import blocks
 
 
 class GuideTests(unittest.TestCase):
     def test_copy_only_the_guide(self):
-        studio = Mock(spec=["win", "status"])
-        Studio.copy_guide(studio)
-        studio.win.clipboard_clear.assert_called_once_with()
-        studio.win.clipboard_append.assert_called_once_with(BASIC_GUIDE)
-        self.assertTrue(BASIC_GUIDE.startswith("《基本指导》"))
+        self.assertEqual(Studio().guide(), BASIC_GUIDE)
+        self.assertTrue(BASIC_GUIDE.startswith('《基本指导》'))
+        self.assertIn('手写扫描工具', BASIC_GUIDE)
 
-    def test_clipboard_busy(self):
-        studio = Mock(spec=["win", "status"])
-        studio.win.clipboard_clear.side_effect = TclError()
-        with unittest.mock.patch("mojian.app.messagebox.showerror") as error:
-            Studio.copy_guide(studio)
-            error.assert_called_once()
-        studio.status.set.assert_not_called()
+    def test_failed_generation_keeps_previous_pages(self):
+        studio = Studio()
+        studio._pages = [b'previous']
+        cfg = dict(DEFAULT_STYLE, 随机种子=143, 页数=1)
+        with patch('handscan.app.render_trajectory', return_value=[]) as render:
+            with self.assertRaisesRegex(ValueError, '没有生成页面'):
+                studio.generate('新稿', cfg, True)
+            self.assertEqual(render.call_args.args[-1], 143)
+            self.assertEqual(studio._pages, [b'previous'])
 
     def test_actual_example(self):
         sample = BASIC_GUIDE.split("格式示例（仅示范写法）：\n")[1]

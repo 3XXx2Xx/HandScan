@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>程序生成手写扫描文档工具</title>
+  <style><!-- studio.css --></style>
+</head>
+<body>
+  <!-- icons.svg -->
+  <!-- glass.svg -->
+  <header>
+    <div class="brand" title="程序生成手写扫描文档工具">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="white" d="M8 31l3-13 13-5 4 4-5 12-14 3 8-8a2.7 2.7 0 1 0-1.4-1.4zM24.5 11.2l4-4a2 2 0 0 1 2.8 0l2 2a2 2 0 0 1 0 2.8l-4 4z"/>
+      </svg>手写扫描工具
+    </div>
+    <i class="separator"></i>
+    <nav aria-label="文稿操作">
+      <div class="drop">
+        <button data-menu="library" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg>示例库<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <div class="flyout glass" id="library" hidden></div>
+      </div>
+      <div class="drop">
+        <button data-menu="presets" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-preset"/></svg>排版预设<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <div class="flyout glass" id="presets" hidden>
+          <button id="savePreset"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>另存当前预设</button>
+          <button id="importPreset"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>导入预设</button>
+          <hr><button id="defaults"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>恢复默认排版</button>
+        </div>
+      </div>
+    </nav>
+    <button id="settings"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>引擎设置</button>
+    <div class="drop">
+      <button id="export" class="primary" data-menu="exports" aria-expanded="false" disabled><svg class="icon" aria-hidden="true"><use href="#i-export"/></svg>导出<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div class="flyout glass" id="exports" hidden>
+        <button id="pdf"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg>导出 PDF<small>全部页面</small></button>
+        <button id="png"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>导出 PNG<small>含原稿</small></button>
+        <hr><label class="option"><input type="checkbox" id="source">PNG 附原文与配置</label>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="glass panel editor" aria-label="文案编辑">
+      <div class="panel-title">
+        <h1><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>文案编辑</h1>
+        <button id="undo" title="撤销 (Ctrl + Z)" aria-label="撤销"><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg></button>
+        <button id="redo" title="重做 (Ctrl + Y)" aria-label="重做"><svg class="icon" aria-hidden="true"><use href="#i-redo"/></svg></button>
+      </div>
+      <textarea id="text" aria-label="文案" spellcheck="false" placeholder="在这里输入或粘贴文案…"></textarea>
+      <div class="editor-meta">
+        <span id="count">0 字符</span>
+        <button id="guide" title="复制给 AI 的格式指导，不包含你的文案"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制基本指导</button>
+      </div>
+      <button id="generate" class="primary" disabled><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg>生成手写稿<kbd>Ctrl <svg class="icon" aria-hidden="true"><use href="#i-enter"/></svg></kbd></button>
+    </section>
+    <section class="stage" aria-label="纸面预览">
+      <div class="glass segments view" role="group" aria-label="预览模式">
+        <button id="scan" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg>扫描件</button>
+        <button id="original" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg>原稿</button>
+      </div>
+      <div id="viewport">
+        <div id="sheet">
+          <img id="page" alt="手写文档预览" draggable="false" hidden>
+          <div id="blank">
+            <svg viewBox="0 0 128 92" aria-hidden="true">
+              <path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M9 73C34 61 71 16 51 15S5 69 29 67c17-1 37-34 27-25S38 75 60 60s6 7 24-2M30 80q31-11 64-9"/>
+              <g transform="translate(73 4) rotate(37 24 26)" fill="currentColor"><rect x="21" width="12" height="34" rx="4"/><path d="M21 32h12l5 12-11 20-11-20z"/><path d="M27 45v18" stroke="white" stroke-width="1.6"/><circle cx="27" cy="44" r="2.6" fill="white"/></g>
+            </svg>
+            <strong id="blankTitle">还没有手写稿</strong>
+            <p id="blankHint">输入文案，或从示例库开始</p>
+            <button id="trySample"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg>载入示例</button>
+          </div>
+        </div>
+      </div>
+      <div id="notice" class="glass" role="status" hidden></div>
+      <div class="glass dock" aria-label="预览工具栏">
+        <button id="prev" title="上一页" aria-label="上一页"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button>
+        <span id="number">0 / 0</span>
+        <button id="next" title="下一页" aria-label="下一页"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button>
+        <i class="separator"></i>
+        <button id="minus" title="缩小" aria-label="缩小"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+        <button id="zoom" title="还原到 100%">100%</button>
+        <button id="plus" title="放大" aria-label="放大"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <i class="separator"></i>
+        <button id="fit" title="适合窗口" aria-label="适合窗口"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
+      </div>
+    </section>
+    <section class="glass panel inspector" aria-label="样式设置">
+      <div class="panel-title">
+        <h2><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>样式设置</h2>
+        <button id="reset" title="恢复默认排版" aria-label="恢复默认排版"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+      </div>
+      <div class="segments tabs" role="group" aria-label="设置类别">
+        <button aria-pressed="true" aria-controls="writing">笔迹与排版</button>
+        <button aria-pressed="false" aria-controls="paper">纸张与扫描</button>
+      </div>
+      <form id="controls" autocomplete="off">
+        <div id="writing" class="tab">
+          <div class="pair">
+          <label class="field">手写引擎<select name="引擎"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+          <label class="field">手写字体<select name="字体"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+          </div>
+          <hr>
+          <label class="range" for="字号"><span>字号</span><output for="字号"></output>
+            <input id="字号" name="字号" type="range" min="34" max="104" data-unit=" px">
+          </label>
+          <label class="range" for="行距"><span>行距</span><output for="行距"></output>
+            <input id="行距" name="行距" type="range" min="40" max="184" data-unit=" px">
+          </label>
+          <label class="range" for="笔迹变化"><span>笔迹变化</span><output for="笔迹变化"></output>
+            <input id="笔迹变化" name="笔迹变化" type="range" min="0" max="100" data-unit="">
+          </label>
+          <label class="range" for="每行错落程度"><span>行首错落</span><output for="每行错落程度"></output>
+            <input id="每行错落程度" name="每行错落程度" type="range" min="0" max="100" data-unit="">
+          </label>
+          <hr>
+          <div class="pair">
+          <label class="field">错字涂改<select name="错字涂改"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+          <label class="field">每千字次数<select name="每千字次数"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+          <label class="field">公式排版<select name="公式排版"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+          <label class="field">作图方式<select name="作图方式"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+          </div>
+        </div>
+        <div id="paper" class="tab" hidden>
+          <fieldset><legend>纸张类型</legend><div id="papers"></div></fieldset>
+          <label class="field">书写墨色<select name="墨色"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+          <hr>
+          <label class="range" for="扫描强度"><span>扫描强度</span><output for="扫描强度"></output>
+            <input id="扫描强度" name="扫描强度" type="range" min="0" max="100" data-unit="">
+          </label>
+          <label class="range" for="文档偏斜"><span>文档偏斜</span><output for="文档偏斜"></output>
+            <input id="文档偏斜" name="文档偏斜" type="range" min="0" max="100" data-unit="">
+          </label>
+          <label class="range" for="位置偏移"><span>位置偏移</span><output for="位置偏移"></output>
+            <input id="位置偏移" name="位置偏移" type="range" min="0" max="100" data-unit="">
+          </label>
+        </div>
+      </form>
+    </section>
+  </main>
+  <dialog id="engines" class="glass" aria-labelledby="engineTitle">
+    <div class="panel-title"><h2 id="engineTitle"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>引擎设置</h2><button aria-label="关闭" data-close><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p>选择可信的本机程序与目录。检测会调用指定的 Python 加载模块，不发送文案。</p>
+    <form id="paths" autocomplete="off"></form>
+    <div id="report" role="status">路径只保存在本机，环境变量优先。</div>
+    <footer><button id="check">检测引擎</button><button data-close>取消</button><button class="primary" id="saveSettings">保存</button></footer>
+  </dialog>
+  <dialog id="confirm" class="glass" aria-labelledby="question">
+    <h2 id="question"></h2><p id="description"></p>
+    <footer><button data-close>取消</button><button class="primary" id="accept">确定</button></footer>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <script><!-- studio.js --></script>
+</body>
+</html>

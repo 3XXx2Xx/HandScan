@@ -6,6 +6,7 @@ import json
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from . import SHORT_NAME
 from .config import save_json
 from .engines.handwriting_web import TOP, SIZE, NOTE_MARGIN
 from .gel import (DEFAULT_OFFSET, DEFAULT_SKEW, NOTE, GEL, notebook, scan_map,
@@ -21,9 +22,10 @@ DEFAULT_STAGGER = 28
 
 def _text_bands(page, spacing, margin, size):
     """Return disjoint body bands in source pixels, never cutting a stroke."""
-    if 'mojian.lines' in page.info:
+    metadata = page.info.get('handscan.lines', page.info.get('mojian.lines'))
+    if metadata is not None:
         try:
-            bands = json.loads(page.info['mojian.lines'])
+            bands = json.loads(metadata)
             end = 0
             for top, bottom in bands:
                 if not (type(top) is type(bottom) is int and end <= top < bottom <= page.height):
@@ -138,7 +140,7 @@ def scan(raw, spacing, paper, ink, strength, seed, size=78, variation=0, *,
 def export(folder, pages, spacing, paper, ink, strength, seed, size=78, variation=0,
            report=lambda message: None, *, source=None, skew=DEFAULT_SKEW, offset=DEFAULT_OFFSET,
            stagger=DEFAULT_STAGGER):
-    folder = Path(folder) / datetime.now().strftime('墨笺-%Y%m%d-%H%M%S-%f')
+    folder = Path(folder) / datetime.now().strftime(f'{SHORT_NAME}-%Y%m%d-%H%M%S-%f')
     folder.mkdir(parents=True)
     originals = folder / '原图'
     originals.mkdir()
